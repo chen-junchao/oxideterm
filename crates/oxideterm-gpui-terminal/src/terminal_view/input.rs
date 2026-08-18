@@ -661,6 +661,18 @@ pub(crate) enum KittyKeyEventType {
 }
 
 pub(crate) fn kitty_keyboard_codepoint(keystroke: &gpui::Keystroke) -> Option<u32> {
+    // Per the kitty keyboard protocol, the primary `unicode-key-code` is always
+    // the un-shifted codepoint of the physical key. `keystroke.key` comes from
+    // `charactersIgnoringModifiers`, which is exactly that un-shifted character
+    // for printable keys (e.g. "a" for Shift+A, "1" for Shift+1). Prefer it so
+    // the shifted character is reported only via the alternate-key field.
+    if let Some(key_char) = keystroke.key.chars().next()
+        && keystroke.key.chars().count() == 1
+        && !key_char.is_control()
+    {
+        return Some(key_char as u32);
+    }
+
     if let Some(text) = keystroke.key_char.as_deref()
         && text.chars().count() == 1
     {
@@ -741,15 +753,21 @@ pub(crate) fn kitty_keyboard_alternate_codepoint(
     keystroke: &gpui::Keystroke,
     codepoint: u32,
 ) -> Option<u32> {
-    let text = keystroke.key_char.as_deref()?;
-    if text.chars().count() != 1 {
+    // Per the kitty keyboard protocol, the alternate key (the `:alternate` after
+    // the primary codepoint) is the *shifted* version of the key, and it must be
+    // present only when Shift is among the modifiers. `keystroke.key_char` holds
+    // the actually-typed character (e.g. "A" for Shift+A, "!" for Shift+1), so
+    // it is the shifted character we report here. It is reported only when it
+    // differs from the un-shifted primary codepoint.
+    if !keystroke.modifiers.shift {
         return None;
     }
-
-    let key = keystroke.key.chars().next()?;
+    let text = keystroke.key_char.as_deref()?;
     let typed = text.chars().next()?;
-    let key_codepoint = key as u32;
-    (key_codepoint != codepoint && typed as u32 != key_codepoint).then_some(key_codepoint)
+    if text.chars().count() != 1 || typed as u32 == codepoint {
+        return None;
+    }
+    Some(typed as u32)
 }
 
 pub(crate) fn kitty_keyboard_associated_text(keystroke: &gpui::Keystroke) -> Option<String> {

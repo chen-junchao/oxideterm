@@ -402,6 +402,68 @@ fn kitty_keyboard_reports_modified_printable_keys_as_csi_u() {
 }
 
 #[test]
+fn kitty_keyboard_shifted_keys_report_unshifted_codepoint_and_shifted_alternate() {
+    // Per the kitty keyboard protocol: the primary `unicode-key-code` is always
+    // the un-shifted codepoint, and the `:alternate` is the shifted version,
+    // present only when Shift is held. Shift+A => primary 97 ('a'), alternate
+    // 65 ('A'). Shift+1 => primary 49 ('1'), alternate 33 ('!').
+    let mode = TermMode::default()
+        | TermMode::DISAMBIGUATE_ESC_CODES
+        | TermMode::REPORT_ALTERNATE_KEYS
+        | TermMode::REPORT_EVENT_TYPES;
+
+    let shift_a = oxideterm_key_escape_sequence(
+        &Keystroke {
+            key: "a".to_string(),
+            key_char: Some("A".to_string()),
+            modifiers: Modifiers {
+                shift: true,
+                ..Default::default()
+            },
+            ..Default::default()
+        },
+        &mode,
+        false,
+        KittyKeyEventType::Press,
+    );
+    assert_eq!(shift_a.as_deref(), Some("\x1b[97:65;2:1u"));
+
+    let shift_1 = oxideterm_key_escape_sequence(
+        &Keystroke {
+            key: "1".to_string(),
+            key_char: Some("!".to_string()),
+            modifiers: Modifiers {
+                shift: true,
+                ..Default::default()
+            },
+            ..Default::default()
+        },
+        &mode,
+        false,
+        KittyKeyEventType::Press,
+    );
+    assert_eq!(shift_1.as_deref(), Some("\x1b[49:33;2:1u"));
+
+    // Without REPORT_ALTERNATE_KEYS, no alternate field is emitted; the primary
+    // codepoint is still the un-shifted one.
+    let shift_a_no_alt = oxideterm_key_escape_sequence(
+        &Keystroke {
+            key: "a".to_string(),
+            key_char: Some("A".to_string()),
+            modifiers: Modifiers {
+                shift: true,
+                ..Default::default()
+            },
+            ..Default::default()
+        },
+        &(TermMode::default() | TermMode::DISAMBIGUATE_ESC_CODES),
+        false,
+        KittyKeyEventType::Press,
+    );
+    assert_eq!(shift_a_no_alt.as_deref(), Some("\x1b[97;2u"));
+}
+
+#[test]
 fn kitty_keyboard_can_report_plain_keys_when_requested() {
     let sequence = oxideterm_key_escape_sequence(
         &Keystroke {
